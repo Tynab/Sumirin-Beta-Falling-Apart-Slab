@@ -429,11 +429,37 @@ namespace Sumirin_Beta__Falling_Apart__Slab.Screen
         // Update download progress changed
         private void Upd_DownloadProgressChanged(object sender, DownloadProgressChangedEventArgs e)
         {
+            _updLastProgress = DateTime.Now;
             _pct = e.ProgressPercentage;
+            var received = (e.BytesReceived / 1024d / 1024d).ToString("0.00");
+            var capacity = e.TotalBytesToReceive > 0 ? string.Format("{0} MB / {1} MB", received, (e.TotalBytesToReceive / 1024d / 1024d).ToString("0.00")) : $"{received} MB";
             _ = Invoke((MethodInvoker)delegate
             {
-                _dlvScrService.PublishValue(_pct, string.Format("{0} MB / {1} MB", (e.BytesReceived / 1024d / 1024d).ToString("0.00"), (e.TotalBytesToReceive / 1024d / 1024d).ToString("0.00")), (int)Ceiling(_pct * W_UPDATE_SCR / 100d));
+                _dlvScrService.PublishValue(_pct, capacity, (int)Ceiling(_pct * W_UPDATE_SCR / 100d));
             });
+        }
+
+        // Update download finished: run the installer only if it arrived whole and matches its SHA-256
+        private void Upd_DownloadFileCompleted(object sender, System.ComponentModel.AsyncCompletedEventArgs e)
+        {
+            tmrUpd.Stop();
+            _dlvScrService.OffLoader();
+            _updWc.Dispose();
+            _updWc = null;
+            if (!e.Cancelled && e.Error is null && UpdateGuard.IsFileSha256(FILE_SETUP_ADR, _pendingUpd.Sha256))
+            {
+                System.Diagnostics.Process.Start(FILE_SETUP_ADR);
+                Application.Exit();
+                return;
+            }
+            try
+            {
+                Common.DelFileAdv(FILE_SETUP_ADR);
+            }
+            catch (Exception)
+            {
+            }
+            _ = YANF.Script.YANMessageBox.Show("更新", "アップデートのダウンロードまたは検証に失敗しました。後でもう一度お試しください。", MessageBoxButtons.OK, MessageBoxIcon.Error, MsgBoxLang.JAP);
         }
         #endregion
     }

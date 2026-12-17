@@ -15,6 +15,7 @@ using static Sumirin_Beta__Falling_Apart__Slab.Script.Common;
 using static Sumirin_Beta__Falling_Apart__Slab.Script.Constant;
 using static Sumirin_Beta__Falling_Apart__Slab.Script.Constant.SumirinBranch;
 using static Sumirin_Beta__Falling_Apart__Slab.Script.EventHandler;
+using static Sumirin_Beta__Falling_Apart__Slab.Script.UpdateGuard;
 using static System.Diagnostics.Process;
 using static System.Windows.Forms.Application;
 using static System.Windows.Forms.MessageBoxButtons;
@@ -36,6 +37,10 @@ namespace Sumirin_Beta__Falling_Apart__Slab.Screen
         private SumirinBranch _branch;
         private double _maxRawWood;
         private int _pct;
+        private WebClient _updWc;
+        private UpdateInfo _pendingUpd;
+        private DateTime _updLastProgress;
+        private const int UPD_STALL_SECONDS = 60;
         #endregion
 
         #region Constructors
@@ -187,12 +192,11 @@ namespace Sumirin_Beta__Falling_Apart__Slab.Screen
         // Timer update
         private void TmrUpd_Tick(object sender, EventArgs e)
         {
-            if (_pct >= 100)
+            // give up when no data has arrived for UPD_STALL_SECONDS
+            if ((DateTime.Now - _updLastProgress).TotalSeconds > UPD_STALL_SECONDS)
             {
-                _dlvScrService.OffLoader();
                 tmrUpd.StopAdv();
-                Start(FILE_SETUP_ADR);
-                Exit();
+                _updWc?.CancelAsync();
             }
         }
         #endregion
@@ -201,22 +205,23 @@ namespace Sumirin_Beta__Falling_Apart__Slab.Screen
         // Check update
         private void ChkUpd()
         {
-            if (IsNetAvail())
+            if (!TryGetUpdate(out var info))
             {
-                using var wc = new WebClient();
-                if (!wc.DownloadString(link_ver).Contains(app_ver))
-                {
-                    _ = YANMessageBox.Show("更新", "ライセンスが間違っています！", OK, MessageBoxIcon.Information, JAP);
-                    _dlvScrService = new YANUpdScrService();
-                    _dlvScrService.OnLoader(this);
-                    _pct = 0;
-                    tmrUpd.StartAdv();
-                    CrtDirAdv(FRNT_PATH);
-                    DelFileAdv(FILE_SETUP_ADR);
-                    wc.DownloadFileAsync(new Uri(wc.DownloadString(link_app)), FILE_SETUP_ADR);
-                    wc.DownloadProgressChanged += Upd_DownloadProgressChanged;
-                }
+                return;
             }
+            _ = YANMessageBox.Show("更新", "新しいバージョンが利用可能！", OK, MessageBoxIcon.Information, JAP);
+            _pendingUpd = info;
+            _dlvScrService = new YANUpdScrService();
+            _dlvScrService.OnLoader(this);
+            _pct = 0;
+            _updLastProgress = DateTime.Now;
+            tmrUpd.StartAdv();
+            CrtDirAdv(FRNT_PATH);
+            DelFileAdv(FILE_SETUP_ADR);
+            _updWc = new WebClient();
+            _updWc.DownloadProgressChanged += Upd_DownloadProgressChanged;
+            _updWc.DownloadFileCompleted += Upd_DownloadFileCompleted;
+            _updWc.DownloadFileAsync(info.Url, FILE_SETUP_ADR);
         }
 
         // Get Id from control slab info
